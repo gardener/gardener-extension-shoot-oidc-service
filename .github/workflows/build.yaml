@@ -46,6 +46,7 @@ jobs:
       oci-repository: ${{ matrix.args.oci-repository }}
       oci-platforms: linux/amd64,linux/arm64
       extra-tags: latest
+      push: ${{ github.event_name != 'pull_request' && 'if-possible' || 'never' }}
 
   helmcharts:
     name: Build Helmcharts
@@ -73,6 +74,7 @@ jobs:
       oci-registry: ${{ needs.prepare.outputs.oci-registry }}
       oci-repository: ${{ matrix.args.oci-repository }}
       ocm-mappings: ${{ toJSON(matrix.args.ocm-mappings) }}
+      push: ${{ github.event_name != 'pull_request' && 'if-possible' || 'never' }}
 
   verify:
     runs-on: ubuntu-latest
