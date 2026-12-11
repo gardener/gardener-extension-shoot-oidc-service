@@ -6,6 +6,8 @@ on:
     - 'release-v*'
   pull_request:
 
+permissions: {}
+
 jobs:
   build:
     uses: ./.github/workflows/build.yaml
