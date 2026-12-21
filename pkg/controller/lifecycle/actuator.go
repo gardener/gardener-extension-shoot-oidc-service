@@ -71,6 +71,10 @@ type clusterContext struct {
 // Reconcile the Extension resource.
 func (a *actuator) Reconcile(ctx context.Context, log logr.Logger, ex *extensionsv1alpha1.Extension) error {
 	clusterCtx, err := a.getClusterContext(ctx, log, ex)
+	if err != nil {
+		return err
+	}
+
 	oidcAccessSecret := clusterCtx.newAccessSecret(clusterCtx.namespace)
 	if err := oidcAccessSecret.Reconcile(ctx, a.client); err != nil {
 		return err
