@@ -25,7 +25,6 @@ import (
 	secretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager"
 	"github.com/go-logr/logr"
 	appsv1 "k8s.io/api/apps/v1"
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -66,33 +65,18 @@ type clusterContext struct {
 	genericTokenKubeconfigName  string
 	kubeAPIServerDeploymentName string
 	secretsManager              secretsmanager.Interface
+	newAccessSecret             func(string) *gutil.AccessSecret
 }
 
 // Reconcile the Extension resource.
 func (a *actuator) Reconcile(ctx context.Context, log logr.Logger, ex *extensionsv1alpha1.Extension) error {
-	var (
-		clusterCtx *clusterContext
-		err        error
-	)
-
-	extensionClass := extensionsv1alpha1helper.GetExtensionClassOrDefault(ex.Spec.GetExtensionClass())
-	switch extensionClass {
-	case extensionsv1alpha1.ExtensionClassShoot:
-		clusterCtx, err = a.buildShootClusterContext(ctx, log, ex)
-		if err != nil {
-			return err
-		}
-	case extensionsv1alpha1.ExtensionClassGarden:
-		clusterCtx, err = a.buildGardenClusterContext(ctx, log, ex)
-		if err != nil {
-			return err
-		}
-	default:
-		return fmt.Errorf("unsupported extension class: %s", extensionClass)
+	clusterCtx, err := a.getClusterContext(ctx, log, ex)
+	if err != nil {
+		return err
 	}
 
-	oidcShootAccessSecret := gutil.NewShootAccessSecret(gutil.SecretNamePrefixShootAccess+constants.ApplicationName, clusterCtx.namespace)
-	if err := oidcShootAccessSecret.Reconcile(ctx, a.client); err != nil {
+	oidcAccessSecret := clusterCtx.newAccessSecret(clusterCtx.namespace)
+	if err := oidcAccessSecret.Reconcile(ctx, a.client); err != nil {
 		return err
 	}
 
@@ -116,10 +100,10 @@ func (a *actuator) Reconcile(ctx context.Context, log logr.Logger, ex *extension
 		oidcReplicas,
 		clusterCtx.namespace,
 		clusterCtx.genericTokenKubeconfigName,
-		oidcShootAccessSecret.Secret.Name,
+		oidcAccessSecret.Secret.Name,
 		generatedSecrets[constants.WebhookTLSSecretName].Name,
 		clusterCtx.kubeAPIServerDeploymentName,
-		extensionClass,
+		extensionsv1alpha1helper.GetExtensionClassOrDefault(ex.Spec.GetExtensionClass()),
 	)
 	if err != nil {
 		return err
@@ -128,7 +112,7 @@ func (a *actuator) Reconcile(ctx context.Context, log logr.Logger, ex *extension
 	shootResources, err := getShootResources(
 		caBundleSecret.Data[secretsutils.DataKeyCertificateBundle],
 		clusterCtx.namespace,
-		oidcShootAccessSecret.ServiceAccountName,
+		oidcAccessSecret.ServiceAccountName,
 	)
 	if err != nil {
 		return err
@@ -175,6 +159,32 @@ func (a *actuator) Reconcile(ctx context.Context, log logr.Logger, ex *extension
 	return clusterCtx.secretsManager.Cleanup(ctx)
 }
 
+// getClusterContext builds the cluster context for the specified class.
+func (a *actuator) getClusterContext(ctx context.Context, log logr.Logger, ex *extensionsv1alpha1.Extension) (*clusterContext, error) {
+	var (
+		clusterCtx *clusterContext
+		err        error
+	)
+
+	extensionClass := extensionsv1alpha1helper.GetExtensionClassOrDefault(ex.Spec.GetExtensionClass())
+	switch extensionClass {
+	case extensionsv1alpha1.ExtensionClassShoot:
+		clusterCtx, err = a.buildShootClusterContext(ctx, log, ex)
+		if err != nil {
+			return nil, err
+		}
+	case extensionsv1alpha1.ExtensionClassGarden:
+		clusterCtx, err = a.buildGardenClusterContext(ctx, log, ex)
+		if err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("unsupported extension class: %s", extensionClass)
+	}
+
+	return clusterCtx, nil
+}
+
 // buildShootClusterContext extracts cluster info for extensions with shoot extension class
 func (a *actuator) buildShootClusterContext(ctx context.Context, log logr.Logger, ex *extensionsv1alpha1.Extension) (*clusterContext, error) {
 	namespace := ex.GetNamespace()
@@ -204,6 +214,7 @@ func (a *actuator) buildShootClusterContext(ctx context.Context, log logr.Logger
 		kubeAPIServerDeploymentName: v1beta1constants.DeploymentNameKubeAPIServer,
 		hibernated:                  controller.IsHibernationEnabled(cluster),
 		secretsManager:              secretsManager,
+		newAccessSecret:             func(ns string) *gutil.AccessSecret { return gutil.NewShootAccessSecret(constants.ApplicationName, ns) },
 	}, nil
 }
 
@@ -242,6 +253,7 @@ func (a *actuator) buildGardenClusterContext(ctx context.Context, log logr.Logge
 		kubeAPIServerDeploymentName: virtualGardenPrefix + v1beta1constants.DeploymentNameKubeAPIServer,
 		hibernated:                  false,
 		secretsManager:              secretsManager,
+		newAccessSecret:             func(ns string) *gutil.AccessSecret { return gutil.NewGardenAccessSecret(constants.ApplicationName, ns) },
 	}, nil
 }
 
@@ -278,7 +290,13 @@ func (a *actuator) delete(ctx context.Context, log logr.Logger, ex *extensionsv1
 		return err
 	}
 
-	if err := a.deleteSecret(ctx, gutil.SecretNamePrefixShootAccess+constants.ApplicationName, namespace); err != nil {
+	clusterCtx, err := a.getClusterContext(ctx, log, ex)
+	if err != nil {
+		return err
+	}
+
+	oidcAccessSecret := clusterCtx.newAccessSecret(clusterCtx.namespace)
+	if err := client.IgnoreNotFound(a.client.Delete(ctx, oidcAccessSecret.Secret)); err != nil {
 		return err
 	}
 
@@ -286,44 +304,7 @@ func (a *actuator) delete(ctx context.Context, log logr.Logger, ex *extensionsv1
 		return nil
 	}
 
-	// Based on the extension class initialize the appropriate SecretsManager
-	extensionClass := extensionsv1alpha1helper.GetExtensionClassOrDefault(ex.Spec.GetExtensionClass())
-	var secretsManager secretsmanager.Interface
-	switch extensionClass {
-	case extensionsv1alpha1.ExtensionClassShoot:
-		cluster, err := controller.GetCluster(ctx, a.client, namespace)
-		if err != nil {
-			return err
-		}
-
-		secretsManager, err = extensionssecretsmanager.SecretsManagerForCluster(ctx, log.WithName("secretsmanager"), clock.RealClock{}, a.client, cluster, secrets.ManagerIdentity, nil)
-		if err != nil {
-			return err
-		}
-	case extensionsv1alpha1.ExtensionClassGarden:
-		garden, err := a.getGarden(ctx)
-		if err != nil {
-			return fmt.Errorf("failed to get garden: %w", err)
-		}
-
-		secretsManager, err = extensionssecretsmanager.SecretsManagerForGarden(ctx, log.WithName("secretsmanager"), clock.RealClock{}, a.client, garden, secrets.ManagerIdentityRuntime, nil, namespace)
-		if err != nil {
-			return err
-		}
-	default:
-		return fmt.Errorf("unsupported extension class: %s", extensionClass)
-	}
-
-	return secretsManager.Cleanup(ctx)
-}
-
-func (a *actuator) deleteSecret(ctx context.Context, name, namespace string) error {
-	return client.IgnoreNotFound(a.client.Delete(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: namespace,
-		},
-	}))
+	return clusterCtx.secretsManager.Cleanup(ctx)
 }
 
 // ForceDelete the Extension resource.

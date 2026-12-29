@@ -23,7 +23,6 @@ import (
 	secretsutils "github.com/gardener/gardener/pkg/utils/secrets"
 	"github.com/go-logr/logr"
 	appsv1 "k8s.io/api/apps/v1"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/clock"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -81,7 +80,7 @@ func (a *actuator) Reconcile(ctx context.Context, log logr.Logger, ex *extension
 		return err
 	}
 
-	gardenAccessSecret := gutil.NewShootAccessSecret(gutil.SecretNamePrefixShootAccess+constants.GardenShootTrustConfiguratorApplicationName, namespace)
+	gardenAccessSecret := gutil.NewGardenAccessSecret(constants.GardenShootTrustConfiguratorApplicationName, namespace)
 	if err := gardenAccessSecret.Reconcile(ctx, a.client); err != nil {
 		return err
 	}
@@ -188,7 +187,8 @@ func (a *actuator) delete(ctx context.Context, log logr.Logger, ex *extensionsv1
 		return err
 	}
 
-	if err := a.deleteSecret(ctx, gutil.SecretNamePrefixShootAccess+constants.GardenShootTrustConfiguratorApplicationName, namespace); err != nil {
+	gardenAccessSecret := gutil.NewGardenAccessSecret(constants.GardenShootTrustConfiguratorApplicationName, namespace)
+	if err := client.IgnoreNotFound(a.client.Delete(ctx, gardenAccessSecret.Secret)); err != nil {
 		return err
 	}
 
@@ -202,15 +202,6 @@ func (a *actuator) delete(ctx context.Context, log logr.Logger, ex *extensionsv1
 	}
 
 	return secretsManager.Cleanup(ctx)
-}
-
-func (a *actuator) deleteSecret(ctx context.Context, name, namespace string) error {
-	return client.IgnoreNotFound(a.client.Delete(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: namespace,
-		},
-	}))
 }
 
 // ForceDelete the Extension resource.
