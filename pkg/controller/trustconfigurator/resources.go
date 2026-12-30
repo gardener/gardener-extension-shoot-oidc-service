@@ -423,6 +423,11 @@ func getTargetResources(webhookCaBundle []byte, namespace, gardenAccessServiceAc
 					Resources: []string{"shoots"},
 					Verbs:     []string{"get", "list", "watch", "update", "patch"},
 				},
+				{
+					APIGroups: []string{"core.gardener.cloud"},
+					Resources: []string{"projects"},
+					Verbs:     []string{"get", "list", "watch"},
+				},
 			},
 		},
 		&rbacv1.ClusterRoleBinding{
@@ -450,11 +455,6 @@ func getTargetResources(webhookCaBundle []byte, namespace, gardenAccessServiceAc
 				Labels:    getLabels(),
 			},
 			Rules: []rbacv1.PolicyRule{
-				{
-					APIGroups: []string{""},
-					Verbs:     []string{"get", "list", "watch"},
-					Resources: []string{"secrets"},
-				},
 				{
 					APIGroups: []string{"coordination.k8s.io"},
 					Resources: []string{"leases"},
@@ -500,9 +500,13 @@ func getTargetResources(webhookCaBundle []byte, namespace, gardenAccessServiceAc
 			Webhooks: []admissionregistration.ValidatingWebhook{{
 				Name:                    "oidc.authentication.gardener.cloud",
 				TimeoutSeconds:          ptr.To[int32](10),
-				AdmissionReviewVersions: []string{"v1", "v1beta"},
+				AdmissionReviewVersions: []string{"v1", "v1beta1"},
 				Rules: []admissionregistration.RuleWithOperations{{
-					Operations: []admissionregistration.OperationType{admissionregistration.Update},
+					Operations: []admissionregistration.OperationType{
+						admissionregistration.Create,
+						admissionregistration.Update,
+						admissionregistration.Delete,
+					},
 					Rule: admissionregistration.Rule{
 						APIGroups:   []string{"authentication.gardener.cloud"},
 						APIVersions: []string{"v1alpha1"},
