@@ -1,0 +1,48 @@
+ocm:
+  component_name: github.com/gardener/garden-shoot-trust-configurator
+  component_version: v0.7.0
+release_notes:
+- audience: operator
+  author:
+    hostname: github.com
+    type: githubUser
+    username: theoddora
+  category: feature
+  contents: Managed `OpenIDConnect` resources are now watched and automatically reconciled
+    back to their desired state when modified out-of-band.
+  mimetype: text/markdown
+  reference: '[#174](https://github.com/gardener/garden-shoot-trust-configurator/pull/174)'
+  type: standard
+- audience: operator
+  author:
+    hostname: github.com
+    type: githubUser
+    username: theoddora
+  category: feature
+  contents: The validating webhook now restricts all create, update, and delete operations
+    on managed `OpenIDConnect` resources to the configurator's own service account,
+    preventing other actors from enrolling foreign resources into management.
+  mimetype: text/markdown
+  reference: '[#176](https://github.com/gardener/garden-shoot-trust-configurator/pull/176)'
+  type: standard
+- audience: user
+  author:
+    hostname: github.com
+    type: githubUser
+    username: theoddora
+  category: feature
+  contents: 'The role helm chart has been updated to remove secrets reading. '
+  mimetype: text/markdown
+  reference: '[#171](https://github.com/gardener/garden-shoot-trust-configurator/pull/171)'
+  type: standard
+- audience: operator
+  author:
+    hostname: github.com
+    type: githubUser
+    username: theoddora
+  category: bugfix
+  contents: Fixed the shoot reconciler failing with `Index does not exist` when looking
+    up the Project for a Shoot's namespace.
+  mimetype: text/markdown
+  reference: '[#206](https://github.com/gardener/garden-shoot-trust-configurator/pull/206)'
+  type: standard
