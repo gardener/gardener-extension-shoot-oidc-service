@@ -11,7 +11,7 @@ jobs:
     name: Run make tidy
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       id-token: write
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -49,7 +49,7 @@ jobs:
         repositories: |
           ${{ github.event.repository.name }}
         permissions: |
-          contents: write
+          contents: read
     - name: Commit changes
       if: ${{ steps.make-tidy.outputs.unchanged != 'true' }}
       uses: gardener/cc-utils/.github/actions/signed-commit@d7531218c93c14a778ca42047ef31a43b0ff80da # 1.2900.0
